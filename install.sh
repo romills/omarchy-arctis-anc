@@ -63,7 +63,7 @@ case "$MODE" in
     if [[ $ROOT != "$PLUGIN_DIR" ]]; then
       log "Copying plugin to $PLUGIN_DIR"
       mkdir -p "$PLUGIN_DIR"
-      for f in manifest.json BarWidget.qml arctis-anc LICENSE README.md; do
+      for f in manifest.json BarWidget.qml AncController.qml AudioSection.qml Store.js arctis-anc LICENSE README.md; do
         install -m "$([[ $f == arctis-anc ]] && echo 0755 || echo 0644)" "$ROOT/$f" "$PLUGIN_DIR/$f"
       done
       mkdir -p "$PLUGIN_DIR/i18n" "$PLUGIN_DIR/udev"

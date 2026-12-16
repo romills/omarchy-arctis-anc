@@ -9,5 +9,6 @@
   "level": "Transparency strength",
   "battery": "Battery %1%",
   "hint": "Right-click to cycle modes, scroll to change transparency",
-  "tooltip.setup": "Arctis headset found, but access isn't set up yet. Run install.sh from the plugin folder."
+  "tooltip.setup": "Arctis headset found, but access isn't set up yet. Run install.sh from the plugin folder.",
+  "section.title": "NOISE CANCELLING"
 }

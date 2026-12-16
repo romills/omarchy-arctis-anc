@@ -1,73 +1,28 @@
 import QtQuick
-import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
 // Noise cancelling for the SteelSeries Arctis Nova Pro Wireless. Shown only
 // while the headset is powered on (or when the base station is plugged in but
-// not yet accessible, to point at the setup step). Talks to the base station
-// through the bundled arctis-anc helper, which prints the state as JSON.
+// not yet accessible, to point at the setup step).
 BarWidget {
   id: root
   moduleName: "io.github.romills.arctis-anc"
 
-  readonly property string tool: decodeURIComponent(Qt.resolvedUrl("arctis-anc").toString().replace(/^file:\/\//, ""))
-
-  property bool headsetOn: false
-  property bool needsSetup: false
-  property string mode: "off"     // off | transparency | anc
-  property int level: 5           // transparency strength 1..10
-  property int battery: -1
   property bool popupOpen: false
-  property var pending: null      // a command queued while another runs
-
   function close() { popupOpen = false }
 
-  function apply(text) {
-    var s
-    try { s = JSON.parse(text) } catch (e) { return }
-    if (!s || typeof s !== "object") return
-    headsetOn = s.on === true
-    needsSetup = s.present === true && s.error === "permission"
-    if (["off", "transparency", "anc"].indexOf(s.mode) >= 0) mode = s.mode
-    if (typeof s.level === "number" && s.level >= 1 && s.level <= 10) level = Math.round(s.level)
-    battery = typeof s.battery === "number" ? Math.round(s.battery) : -1
-    if (!headsetOn) popupOpen = false
-  }
+  // State and commands are shared with every other view (one icon per
+  // monitor, the audio panel section) through Store.js.
+  AncController { id: anc }
 
-  function exec(args) {
-    if (proc.running) { pending = args; return }
-    proc.command = ["python3", root.tool].concat(args)
-    proc.running = true
-  }
-
-  function refresh() { if (!proc.running) exec(["status"]) }
-  function setMode(m) { mode = m; exec(["set", m]) }
-  function setLevel(l) { l = Math.max(1, Math.min(10, Math.round(l))); level = l; exec(["level", String(l)]) }
-  function cycle() { exec(["cycle"]) }
-
-  Process {
-    id: proc
-    stdout: StdioCollector { onStreamFinished: root.apply(this.text) }
-    onExited: {
-      if (root.pending) {
-        var next = root.pending
-        root.pending = null
-        Qt.callLater(function() { root.exec(next) })
-      }
-    }
-  }
-
-  // The base station has no push channel we can listen to cheaply from QML,
-  // so poll: catches the headset powering on/off and the ANC button on the cup.
-  Timer {
-    interval: 4000
-    running: true
-    repeat: true
-    triggeredOnStart: true
-    onTriggered: root.refresh()
-  }
+  readonly property bool headsetOn: anc.headsetOn
+  readonly property bool needsSetup: anc.needsSetup
+  readonly property string mode: anc.mode
+  readonly property int level: anc.level
+  readonly property int battery: anc.battery
+  onHeadsetOnChanged: if (!headsetOn) popupOpen = false
 
   visible: headsetOn || needsSetup
   implicitWidth: visible ? button.implicitWidth : 0
@@ -89,11 +44,11 @@ BarWidget {
                : strings.t("tooltip.off")
     onPressed: function(b) {
       if (root.needsSetup) return
-      if (b === Qt.RightButton) root.cycle()
+      if (b === Qt.RightButton) anc.cycle()
       else root.popupOpen = !root.popupOpen
     }
     onWheelMoved: function(delta) {
-      if (!root.needsSetup && root.mode === "transparency") root.setLevel(root.level + (delta > 0 ? 1 : -1))
+      if (!root.needsSetup && root.mode === "transparency") anc.setLevel(root.level + (delta > 0 ? 1 : -1))
     }
   }
 
@@ -145,7 +100,7 @@ BarWidget {
           { value: "transparency", label: strings.t("mode.transparency") },
           { value: "off", label: strings.t("mode.off") }
         ]
-        onChanged: function(v) { root.setMode(v) }
+        onChanged: function(v) { anc.setMode(v) }
       }
 
       Text {
@@ -169,7 +124,7 @@ BarWidget {
         value: root.level
         enabled: root.mode === "transparency"
         opacity: enabled ? 1 : 0.5
-        onReleased: function(v) { root.setLevel(v) }
+        onReleased: function(v) { anc.setLevel(v) }
       }
 
       Text {

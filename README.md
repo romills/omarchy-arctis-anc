@@ -54,6 +54,13 @@ that gives the logged-in user (`uaccess`) access to this base station, and
 nothing else. Until it is installed, the widget shows a highlighted icon with
 a tooltip pointing here.
 
+## Audio panel section (prototype)
+
+The `audio-device-section` branch also adds these controls to Omarchy's audio
+panel, below *Output*, while the Arctis is the active output. Stock Omarchy has
+no slot for that yet, so it needs a patched clone of the audio panel; see
+[`prototype/`](prototype/README.md).
+
 ## Command line
 
 The widget is a thin front end over `arctis-anc`, a dependency-free Python
@@ -76,7 +83,9 @@ The base station takes 64-byte HID output reports on USB interface 4:
 | `06 bd <m>` | Set mode: 0 off, 1 transparency, 2 ANC |
 | `06 b9 <n>` | Set transparency level 1–10 |
 
-The widget polls `status` every 4 seconds; each poll is one short Python run.
+All bar icons (one per monitor) share one state through `Store.js`, and only
+one of them runs the helper, polling every 3 seconds and only while the base
+station is plugged in, the same pattern Omarchy's own Shure MV7+ plugin uses.
 
 Protocol details come from the open-source
 [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager) and
@@ -88,7 +97,7 @@ device definitions, which agree with each other.
 ```bash
 python3 -m unittest discover tests
 omarchy plugin validate .
-omarchy agent look plugin . --set headsetOn=true
+omarchy agent look plugin .
 ```
 
 ## Uninstall

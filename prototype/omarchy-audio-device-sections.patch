@@ -1,0 +1,121 @@
+--- a/shell/plugins/panels/audio/Panel.qml
++++ b/shell/plugins/panels/audio/Panel.qml
+@@ -72,6 +72,59 @@
+   }
+ 
+   property var sinkAvailability: ({})
++
++  // PROTOTYPE: audio-device plugins whose manifest matches the default sink.
++  // manifest: kinds ["audio-device"], entryPoints.audioDevice,
++  //           audioDevice.nodeNames: ["alsa_output.usb-Vendor_Model*", ...]
++  //
++  // Third-party widgets (this clone included) get a facade bar API without
++  // the plugin registry, so the prototype discovers plugins through
++  // `omarchy plugin list --json`. In omarchy.audio itself this would read
++  // shell.pluginRegistry directly and need no subprocess.
++  property var audioDevicePlugins: []
++  function globMatch(pattern, text) {
++    var re = "^" + String(pattern).replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$"
++    return new RegExp(re).test(String(text))
++  }
++  function safeEntry(ep) {
++    ep = String(ep || "")
++    return ep !== "" && ep[0] !== "/" && ep.indexOf("..") === -1 && /^[A-Za-z0-9._\/-]+\.qml$/.test(ep)
++  }
++  Process {
++    id: deviceDiscovery
++    command: ["bash", "-c",
++      "omarchy plugin list --json 2>/dev/null | jq -r '.[] | select(.enabled and (.kinds | index(\"audio-device\"))) | .id' | " +
++      "while IFS= read -r id; do f=\"$HOME/.config/omarchy/plugins/$id/manifest.json\"; " +
++      "[ -f \"$f\" ] && jq -c --arg dir \"${f%/manifest.json}\" '{id, dir: $dir, ep: .entryPoints.audioDevice, nodeNames: (.audioDevice.nodeNames // [])}' \"$f\"; done"]
++    stdout: StdioCollector {
++      onStreamFinished: {
++        var out = []
++        var lines = String(this.text).split("\n")
++        for (var i = 0; i < lines.length; i++) {
++          if (!lines[i]) continue
++          try {
++            var e = JSON.parse(lines[i])
++            if (e && root.safeEntry(e.ep) && Array.isArray(e.nodeNames))
++              out.push({ id: String(e.id), url: "file://" + String(e.dir) + "/" + String(e.ep), nodeNames: e.nodeNames.map(String) })
++          } catch (err) {}
++        }
++        root.audioDevicePlugins = out
++      }
++    }
++  }
++
++  readonly property var deviceSections: {
++    var sinkName = root.sink ? String(root.sink.name || "") : ""
++    if (!sinkName) return []
++    var out = []
++    for (var i = 0; i < audioDevicePlugins.length; i++) {
++      var p = audioDevicePlugins[i]
++      for (var j = 0; j < p.nodeNames.length; j++) {
++        if (root.globMatch(p.nodeNames[j], sinkName)) { out.push({ id: p.id, url: p.url }); break }
++      }
++    }
++    return out
++  }
+   property var sourceAvailability: ({})
+ 
+   // Identify true playback streams without reading node.properties here:
+@@ -358,6 +411,7 @@
+   }
+ 
+   onOpenedChanged: {
++    if (opened && !deviceDiscovery.running) deviceDiscovery.running = true
+     if (opened) {
+       refreshDisplayAudioModels()
+       focusSection = "output"
+@@ -704,7 +758,10 @@
+     onTriggered: root.resolveVolumeSink()
+   }
+ 
+-  Component.onCompleted: root.resolveVolumeSink()
++  Component.onCompleted: {
++    root.resolveVolumeSink()
++    deviceDiscovery.running = true
++  }
+ 
+   Timer {
+     id: audioModelRefreshTimer
+@@ -951,6 +1008,38 @@
+               }
+             }
+           }
++
++          // ---- Device sections (PROTOTYPE extension point) ----
++          // Plugins of kind "audio-device" contribute a section for the
++          // output they recognise. Each one is loaded below Output while its
++          // device is the default sink, and receives `bar` and `sink`.
++          Repeater {
++            model: root.deviceSections
++
++            Column {
++              id: deviceSection
++              required property var modelData
++              width: panelColumn.width
++              spacing: Style.space(14)
++              visible: deviceLoader.status === Loader.Ready && !!deviceLoader.item
++                && deviceLoader.item.available !== false
++
++              PanelSeparator {
++                foreground: root.bar.foreground
++              }
++
++              Loader {
++                id: deviceLoader
++                width: parent.width
++                source: deviceSection.modelData.url
++                onLoaded: {
++                  item.width = Qt.binding(function() { return deviceLoader.width })
++                  if ("bar" in item) item.bar = root.bar
++                  if ("sink" in item) item.sink = Qt.binding(function() { return root.sink })
++                }
++              }
++            }
++          }
+ 
+           // ---- Input ----
+           PanelSeparator {
