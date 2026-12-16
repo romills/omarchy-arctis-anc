@@ -1,0 +1,4 @@
+# SteelSeries Arctis Nova Pro Wireless base station (and the Wireless X
+# variants): give the logged-in user access to its HID control interface so
+# the omarchy-arctis-anc bar widget can switch noise cancelling.
+KERNEL=="hidraw*", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="12e0|12e5|225d", TAG+="uaccess"

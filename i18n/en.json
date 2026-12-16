@@ -1,0 +1,13 @@
+{
+  "title": "Noise cancelling",
+  "mode.anc": "ANC",
+  "mode.transparency": "Transparency",
+  "mode.off": "Off",
+  "tooltip.anc": "Noise cancelling on",
+  "tooltip.transparency": "Transparency %1/10",
+  "tooltip.off": "Noise cancelling off",
+  "level": "Transparency strength",
+  "battery": "Battery %1%",
+  "hint": "Right-click to cycle modes, scroll to change transparency",
+  "tooltip.setup": "Arctis headset found, but access isn't set up yet. Run install.sh from the plugin folder."
+}

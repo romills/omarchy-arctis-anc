@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.romills.arctis-anc",
+  "name": "Arctis ANC",
+  "version": "1.0.0",
+  "author": "romills",
+  "license": "MIT",
+  "description": "Noise cancelling control for the SteelSeries Arctis Nova Pro Wireless: switch ANC, transparency or off and set transparency strength from the bar. Shown only while the headset is on.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Arctis ANC",
+    "description": "Switch ANC / transparency / off and set transparency strength",
+    "category": "Audio",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

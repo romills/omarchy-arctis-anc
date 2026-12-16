@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Noise cancelling control for the SteelSeries Arctis Nova Pro Wireless.
+
+  arctis-anc status            JSON: present, on, mode, level, battery
+  arctis-anc set off|transparency|anc
+  arctis-anc cycle             off -> transparency -> anc -> off
+  arctis-anc level 1-10        transparency strength
+  arctis-anc level up|down
+
+Talks to the base station's HID control interface (USB interface 4) with
+64-byte output reports:
+
+  06 b0          query; reply 06 b0 .., byte 6 headset battery (0-8),
+                 byte 8 transparency level (1-10), byte 10 mode,
+                 byte 15 headset power (1 off, 2 on cable, 4 charged, 8 on)
+  06 bd <mode>   0 off, 1 transparency, 2 anc
+  06 b9 <level>  1..10
+
+Needs read/write access to the hidraw node; see udev/ in the repository.
+No dependencies beyond the Python standard library.
+"""
+import glob
+import json
+import os
+import select
+import sys
+
+VENDOR = "1038"
+PRODUCTS = {"12e0", "12e5", "225d"}  # Nova Pro Wireless, Wireless X, Wireless X (white)
+CONTROL_INTERFACE = "4"
+MODES = ["off", "transparency", "anc"]
+HEADSET_ON = {2, 4, 8}
+
+
+def hid_ids(sysfs_device_name):
+    """'0003:1038:12E0.001C' -> ('1038', '12e0')"""
+    parts = sysfs_device_name.lower().split(":")
+    if len(parts) < 3:
+        return None
+    return parts[1], parts[2].split(".")[0]
+
+
+def find_device(sys_root="/sys/class/hidraw"):
+    for node in sorted(glob.glob(os.path.join(sys_root, "hidraw*"))):
+        path = os.path.realpath(os.path.join(node, "device"))
+        ids = hid_ids(os.path.basename(path))
+        usb_interface = os.path.basename(os.path.dirname(path))  # e.g. 1-6:1.4
+        if ids and ids[0] == VENDOR and ids[1] in PRODUCTS \
+                and usb_interface.rsplit(".", 1)[-1] == CONTROL_INTERFACE:
+            return "/dev/" + os.path.basename(node)
+    return None
+
+
+def parse_status(buf):
+    """Decode a 06 b0 reply. None means no headset reply."""
+    if buf is None or len(buf) < 16 or buf[0] != 0x06 or buf[1] != 0xB0:
+        return {"present": True, "on": False}
+    mode = buf[10]
+    return {
+        "present": True,
+        "on": buf[15] in HEADSET_ON,
+        "mode": MODES[mode] if mode < len(MODES) else "unknown",
+        "level": buf[8] if 1 <= buf[8] <= 10 else None,
+        "battery": round(buf[6] * 100 / 8) if buf[6] <= 8 else None,
+    }
+
+
+def next_mode(mode):
+    cur = MODES.index(mode) if mode in MODES else 0
+    return MODES[(cur + 1) % len(MODES)]
+
+
+def target_level(current, arg):
+    if arg == "up":
+        lvl = (current or 5) + 1
+    elif arg == "down":
+        lvl = (current or 5) - 1
+    else:
+        lvl = int(arg)
+    return max(1, min(10, lvl))
+
+
+def send(fd, *data):
+    os.write(fd, bytes(data) + bytes(64 - len(data)))
+
+
+def query(fd):
+    send(fd, 0x06, 0xB0)
+    for _ in range(20):
+        ready, _, _ = select.select([fd], [], [], 0.25)
+        if not ready:
+            break
+        buf = os.read(fd, 64)
+        if len(buf) > 15 and buf[0] == 0x06 and buf[1] == 0xB0:
+            return buf
+    return None
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    dev = find_device()
+    if dev is None:
+        print(json.dumps({"present": False, "on": False}))
+        return 0 if cmd == "status" else 1
+    try:
+        fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK)
+    except PermissionError:
+        print(json.dumps({"present": True, "on": False, "error": "permission"}))
+        return 0 if cmd == "status" else 1
+    try:
+        st = parse_status(query(fd))
+        if cmd == "status":
+            print(json.dumps(st))
+            return 0
+        if not st["on"]:
+            print("headset is off", file=sys.stderr)
+            return 1
+        if cmd == "set" and len(argv) > 2 and argv[2] in MODES:
+            send(fd, 0x06, 0xBD, MODES.index(argv[2]))
+        elif cmd == "cycle":
+            send(fd, 0x06, 0xBD, MODES.index(next_mode(st["mode"])))
+        elif cmd == "level" and len(argv) > 2:
+            try:
+                send(fd, 0x06, 0xB9, target_level(st["level"], argv[2]))
+            except ValueError:
+                print("level must be 1-10, up or down", file=sys.stderr)
+                return 2
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+        print(json.dumps(parse_status(query(fd))))
+        return 0
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
